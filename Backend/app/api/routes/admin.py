@@ -28,7 +28,7 @@ class StoreCreate(BaseModel):
 class TeamCreate(BaseModel):
     name: str
     specialization: str
-    store_id: Optional[int] = None
+    store_id: int
 
 
 class SLAUpdate(BaseModel):
@@ -91,7 +91,7 @@ def create_team(
 @router.get("/users")
 def list_users(
     db: Session = Depends(get_db),
-    _user: User = Depends(role_guard({RoleName.SYSTEM_ADMIN.value, RoleName.REGIONAL_MANAGER.value})),
+    _user: User = Depends(role_guard({RoleName.SYSTEM_ADMIN.value})),
 ):
     users = db.query(User).all()
     return [
@@ -101,9 +101,11 @@ def list_users(
             "full_name": u.full_name,
             "email": u.email,
             "phone": u.phone,
+            "designation": u.designation,
+            "specialization": u.specialization,
             "role": u.role.name if u.role else "",
             "store_id": u.store_id,
-            "region": u.region,
+            "team_id": u.team_id,
             "is_active": u.is_active,
         }
         for u in users
@@ -135,7 +137,7 @@ def update_sla_policy(
 @router.post("/sla-check")
 def trigger_sla_check(
     db: Session = Depends(get_db),
-    _user: User = Depends(role_guard({RoleName.SYSTEM_ADMIN.value, RoleName.STORE_MANAGER.value, RoleName.REGIONAL_MANAGER.value})),
+    _user: User = Depends(role_guard({RoleName.SYSTEM_ADMIN.value, RoleName.STORE_MANAGER.value})),
 ):
     return run_sla_check_once(db)
 
@@ -150,7 +152,7 @@ def list_audit_logs(
 
 @router.get("/settings")
 def get_system_settings(
-    _user: User = Depends(role_guard({RoleName.SYSTEM_ADMIN.value, RoleName.REGIONAL_MANAGER.value})),
+    _user: User = Depends(role_guard({RoleName.SYSTEM_ADMIN.value})),
 ):
     return {
         "app_name": settings.APP_NAME,

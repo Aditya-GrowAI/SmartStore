@@ -2,21 +2,23 @@ export type RoleName =
   | "STORE_EMPLOYEE"
   | "STORE_MANAGER"
   | "OPERATIONS_TEAM"
-  | "REGIONAL_MANAGER"
   | "EXTERNAL_AUTHORITY"
   | "SYSTEM_ADMIN";
 
 export interface User {
   id: number;
+  auth_user_id?: string | null;
   employee_code: string;
   full_name: string;
   email: string;
   phone?: string | null;
+  designation?: string | null;
+  specialization?: string | null;
   role: RoleName;
   store_id?: number | null;
   store_name?: string | null;
   team_id?: number | null;
-  region?: string | null;
+  team_name?: string | null;
   is_active: boolean;
   created_at: string;
 }

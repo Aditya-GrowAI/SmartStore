@@ -16,6 +16,7 @@ from app.api.routes import (
     external,
     incidents,
     notifications,
+    operations,
     predictions,
 )
 from app.core.config import get_settings
@@ -57,6 +58,7 @@ app.mount("/uploads", StaticFiles(directory=str(upload_path)), name="uploads")
 
 app.include_router(auth.router)
 app.include_router(incidents.router)
+app.include_router(operations.router)
 app.include_router(ai.router)
 app.include_router(authorities.router)
 app.include_router(dispatch.router)

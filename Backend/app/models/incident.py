@@ -109,10 +109,19 @@ class IncidentAssignment(Base):
     id = Column(Integer, primary_key=True, index=True)
     incident_id = Column(Integer, ForeignKey("incidents.id", ondelete="CASCADE"), nullable=False, index=True)
     team_id = Column(Integer, ForeignKey("teams.id"), nullable=False, index=True)
-    assigned_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    assigned_user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     assigned_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    status = Column(String(32), nullable=False, default="ASSIGNED")  # ASSIGNED, ACCEPTED, REJECTED, IN_PROGRESS, COMPLETED
+    status = Column(String(32), nullable=False, default="ASSIGNED", index=True)
+    # ASSIGNED, ACCEPTED, REJECTED, IN_PROGRESS, COMPLETED
     notes = Column(Text, nullable=True)
+    rejection_reason = Column(Text, nullable=True)
+    resolution_notes = Column(Text, nullable=True)
+    started_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    started_by_name = Column(String(120), nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    completed_by_name = Column(String(120), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 

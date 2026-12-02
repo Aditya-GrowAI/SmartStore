@@ -68,7 +68,6 @@ export function UserManagementPage() {
               <option value="STORE_EMPLOYEE">STORE_EMPLOYEE</option>
               <option value="STORE_MANAGER">STORE_MANAGER</option>
               <option value="OPERATIONS_TEAM">OPERATIONS_TEAM</option>
-              <option value="REGIONAL_MANAGER">REGIONAL_MANAGER</option>
               <option value="SYSTEM_ADMIN">SYSTEM_ADMIN</option>
             </select>
           </div>

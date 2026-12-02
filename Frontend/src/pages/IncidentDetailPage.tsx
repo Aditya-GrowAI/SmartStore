@@ -22,7 +22,7 @@ export function IncidentDetailPage() {
     queryFn: () => apiFetch<IncidentDetail>(`/api/incidents/${id}`),
   });
 
-  const isManager = user && ["STORE_MANAGER", "REGIONAL_MANAGER", "SYSTEM_ADMIN"].includes(user.role);
+  const isManager = user && ["STORE_MANAGER", "SYSTEM_ADMIN"].includes(user.role);
 
   const { data: authorities } = useQuery({
     queryKey: ["authorities-list"],

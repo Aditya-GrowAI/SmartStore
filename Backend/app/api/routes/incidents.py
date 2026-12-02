@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, role_guard
 from app.core.database import get_db
 from app.core.permissions import MANAGEMENT_ROLES, OPS_AND_MANAGEMENT_ROLES, RoleName
-from app.core.storage import save_upload_file
+from app.core.storage import resolve_signed_media_url, save_upload_file
 from app.models.authority import IncidentServiceAssignment, ServiceAuthority
 from app.models.incident import (
     Incident,
@@ -19,7 +19,7 @@ from app.models.incident import (
     SLAPolicy,
 )
 from app.models.notification import Notification
-from app.models.user import Store, Team, User
+from app.models.user import Role, Store, Team, User
 from app.schemas.incident import (
     IncidentAssignRequest,
     IncidentCommentCreate,
@@ -36,9 +36,32 @@ from app.schemas.incident import (
 from app.services.ai_analyzer import analyze_incident_multimodal
 from app.services.audit_service import log_audit
 from app.services.dispatch_engine import dispatch_incident_to_authority
+from app.services.duplicate_service import detect_duplicate_incidents
 from app.services.severity_engine import compute_severity
 
 router = APIRouter(prefix="/api/incidents", tags=["Incidents"])
+
+
+def _enforce_incident_store_access(inc: Incident, current_user: User, db: Session) -> None:
+    role_name = current_user.role.name if current_user.role else ""
+    if role_name == RoleName.SYSTEM_ADMIN.value:
+        return
+    if current_user.store_id and inc.store_id != current_user.store_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-store incident access is forbidden.")
+    if role_name == RoleName.STORE_EMPLOYEE.value and inc.reporter_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Employees can only access their own reported incidents.")
+    if role_name == RoleName.OPERATIONS_TEAM.value:
+        assigned = (
+            db.query(IncidentAssignment)
+            .filter(
+                IncidentAssignment.incident_id == inc.id,
+                (IncidentAssignment.assigned_user_id == current_user.id)
+                | (IncidentAssignment.team_id == current_user.team_id),
+            )
+            .first()
+        )
+        if not assigned:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Operational members can only access incidents assigned to them or their team.")
 
 
 def _generate_incident_code(db: Session) -> str:
@@ -122,6 +145,17 @@ def _build_detail(inc: Incident, db: Session) -> IncidentDetailOut:
     )
     sla = db.query(SLAPolicy).filter(SLAPolicy.id == inc.sla_policy_id).first() if inc.sla_policy_id else None
 
+    media_out = [
+        IncidentMediaOut(
+            id=m.id,
+            media_type=m.media_type,
+            file_url=resolve_signed_media_url(m.file_url),
+            mime_type=m.mime_type,
+            created_at=m.created_at,
+        )
+        for m in inc.media
+    ]
+
     return IncidentDetailOut(
         **summary.model_dump(),
         severity_explanation=inc.severity_explanation,
@@ -135,7 +169,7 @@ def _build_detail(inc: Incident, db: Session) -> IncidentDetailOut:
         verified_at=inc.verified_at,
         closed_at=inc.closed_at,
         escalated_count=inc.escalated_count,
-        media=inc.media,
+        media=media_out,
         history=inc.history,
         comments=inc.comments,
         service_assignments=sa_list,
@@ -158,11 +192,23 @@ def list_incidents(
     role_name = current_user.role.name if current_user.role else ""
     q = db.query(Incident)
 
-    # Role-based data scoping
+    # Role-based & store-isolated data scoping
     if role_name == RoleName.STORE_EMPLOYEE.value:
         q = q.filter(Incident.reporter_id == current_user.id)
     elif role_name == RoleName.STORE_MANAGER.value and current_user.store_id:
         q = q.filter(Incident.store_id == current_user.store_id)
+    elif role_name == RoleName.OPERATIONS_TEAM.value:
+        q = q.filter(Incident.store_id == current_user.store_id)
+        assigned_inc_ids = [
+            row.incident_id
+            for row in db.query(IncidentAssignment)
+            .filter(
+                (IncidentAssignment.assigned_user_id == current_user.id)
+                | (IncidentAssignment.team_id == current_user.team_id)
+            )
+            .all()
+        ]
+        q = q.filter(Incident.id.in_(assigned_inc_ids)) if assigned_inc_ids else q.filter(False)
     elif store_id is not None:
         q = q.filter(Incident.store_id == store_id)
 
@@ -263,20 +309,41 @@ def create_incident(
         )
     )
 
-    # 4. Internal Team Allocation
-    matching_team = (
+    # 4. Store-First Operational Team & Member Allocation
+    store_teams = (
         db.query(Team)
         .filter(Team.store_id == payload.store_id, Team.is_active.is_(True))
-        .first()
+        .all()
+    )
+    matching_team = next(
+        (t for t in store_teams if t.specialization == ai_res.internal_department),
+        store_teams[0] if store_teams else None,
     )
     if matching_team:
+        ops_role = db.query(Role).filter(Role.name == RoleName.OPERATIONS_TEAM.value).first()
+        assigned_member_id = None
+        if ops_role:
+            team_members = (
+                db.query(User)
+                .filter(
+                    User.role_id == ops_role.id,
+                    User.store_id == payload.store_id,
+                    User.team_id == matching_team.id,
+                    User.is_active.is_(True),
+                )
+                .all()
+            )
+            if team_members:
+                assigned_member_id = team_members[0].id
+
         db.add(
             IncidentAssignment(
                 incident_id=inc.id,
                 team_id=matching_team.id,
+                assigned_user_id=assigned_member_id,
                 assigned_by_id=current_user.id,
                 status="ASSIGNED",
-                notes="Auto-allocated internal store operations team.",
+                notes="Auto-allocated store-specific operational team.",
             )
         )
 
@@ -299,6 +366,65 @@ def create_incident(
     return _build_detail(inc, db)
 
 
+@router.get("/duplicates/detect")
+def list_duplicate_incidents(
+    store_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(role_guard(MANAGEMENT_ROLES)),
+):
+    role_name = current_user.role.name if current_user.role else ""
+    scoped_store = current_user.store_id if role_name == RoleName.STORE_MANAGER.value else store_id
+    return detect_duplicate_incidents(db, store_id=scoped_store)
+
+
+@router.delete("/{incident_id}/duplicate")
+def confirm_delete_duplicate(
+    incident_id: int,
+    original_incident_id: int = Query(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(role_guard(MANAGEMENT_ROLES)),
+):
+    if incident_id == original_incident_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot delete an incident as a duplicate of itself.")
+
+    dup = db.query(Incident).filter(Incident.id == incident_id).first()
+    orig = db.query(Incident).filter(Incident.id == original_incident_id).first()
+    if not dup or not orig:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original or duplicate incident not found.")
+
+    role_name = current_user.role.name if current_user.role else ""
+    if role_name == RoleName.STORE_MANAGER.value and dup.store_id != current_user.store_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Store Managers can only delete duplicates in their own store.")
+
+    dup_code = dup.incident_code
+    dup_title = dup.title
+    orig_code = orig.incident_code
+
+    db.add(
+        IncidentHistory(
+            incident_id=orig.id,
+            from_status=orig.status,
+            to_status=orig.status,
+            actor_type="USER",
+            actor_name=current_user.full_name,
+            note=f"Confirmed duplicate {dup_code} permanently deleted; original {orig_code} preserved.",
+        )
+    )
+    log_audit(
+        db,
+        actor_user_id=current_user.id,
+        actor_role=role_name,
+        actor_name=current_user.full_name,
+        action="DUPLICATE_INCIDENT_DELETED",
+        entity_type="Incident",
+        entity_id=dup_code,
+        details={"deleted_title": dup_title, "preserved_original_code": orig_code, "store_id": dup.store_id},
+    )
+    db.delete(dup)
+    db.commit()
+    return {"deleted": True, "deleted_incident_code": dup_code, "preserved_original_code": orig_code}
+
+
 @router.get("/{incident_id}", response_model=IncidentDetailOut)
 def get_incident(
     incident_id: int,
@@ -308,6 +434,7 @@ def get_incident(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found.")
+    _enforce_incident_store_access(inc, current_user, db)
     return _build_detail(inc, db)
 
 

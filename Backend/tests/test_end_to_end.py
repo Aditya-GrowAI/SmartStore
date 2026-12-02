@@ -168,13 +168,13 @@ def test_sla_timeout_triggers_escalation(client, test_db_session_factory):
 
 
 def test_predictive_correlation_and_copilot(client):
-    reg_token = _login(client, "regional@smartstore.ai")
-    headers = _auth_header(reg_token)
+    mgr_token = _login(client, "manager1@smartstore.ai")
+    headers = _auth_header(mgr_token)
 
     pred_resp = client.get("/api/predictions/equipment-risk", headers=headers)
     assert pred_resp.status_code == 200
     risks = pred_resp.json()
-    assert len(risks) >= 10
+    assert len(risks) >= 3
     assert risks[0]["is_simulated_data"] is True
 
     corr_resp = client.get("/api/ai/find-related-incidents?query_text=AC+not+cooling+billing", headers=headers)
@@ -190,3 +190,137 @@ def test_predictive_correlation_and_copilot(client):
     assert cop_resp.status_code == 200
     assert "answer" in cop_resp.json()
     assert len(cop_resp.json()["tools_used"]) >= 1
+
+
+def test_regional_manager_removed(client):
+    resp = client.post("/api/auth/login", json={"email": "regional@smartstore.ai", "password": "SmartStore@2026"})
+    assert resp.status_code == 401
+
+
+def test_store_ops_team_member_creation_and_isolation(client):
+    mgr1_token = _login(client, "manager1@smartstore.ai")
+    mgr2_token = _login(client, "manager2@smartstore.ai")
+
+    # Store 1 manager creates a team in Store 1
+    t_resp = client.post(
+        "/api/operations/teams",
+        json={"name": "Hyd Rapid Electrical", "specialization": "ELECTRICAL"},
+        headers=_auth_header(mgr1_token),
+    )
+    assert t_resp.status_code == 201, t_resp.text
+    team_id = t_resp.json()["id"]
+    assert t_resp.json()["store_id"] == 1
+
+    # Store 1 manager cannot create a team for Store 2
+    cross_resp = client.post(
+        "/api/operations/teams",
+        json={"name": "Cross Store", "specialization": "HVAC", "store_id": 2},
+        headers=_auth_header(mgr1_token),
+    )
+    assert cross_resp.status_code == 403
+
+    # Store 1 manager creates operational member with email & password
+    m_resp = client.post(
+        "/api/operations/members",
+        json={
+            "full_name": "Karan Patel",
+            "email": "karan.ops1@smartstore.ai",
+            "password": "OpsPassword@2026",
+            "designation": "Lead Store Technician",
+            "specialization": "ELECTRICAL",
+            "team_id": team_id,
+        },
+        headers=_auth_header(mgr1_token),
+    )
+    assert m_resp.status_code == 201, m_resp.text
+    assert m_resp.json()["store_id"] == 1
+    assert m_resp.json()["team_id"] == team_id
+
+    # New operational member logs in
+    ops_token = _login(client, "karan.ops1@smartstore.ai", "OpsPassword@2026")
+    my_assigns = client.get("/api/operations/my-assignments", headers=_auth_header(ops_token))
+    assert my_assigns.status_code == 200
+    for row in my_assigns.json():
+        assert row["store_id"] == 1
+
+    # Store 2 manager cannot see Store 1's operational members
+    mgr2_members = client.get("/api/operations/members", headers=_auth_header(mgr2_token))
+    assert mgr2_members.status_code == 200
+    assert all(m["store_id"] == 2 for m in mgr2_members.json())
+
+
+def test_ops_member_start_and_close_operation(client):
+    emp_token = _login(client, "employee1@smartstore.ai")
+    ops_token = _login(client, "ops1@smartstore.ai")
+    mgr_token = _login(client, "manager1@smartstore.ai")
+
+    inc_resp = client.post(
+        "/api/incidents",
+        json={
+            "title": "Checkout 1 lights out",
+            "description": "Ceiling lights above checkout 1 stopped working completely.",
+            "store_id": 1,
+            "store_area": "Checkout 1",
+            "auto_dispatch": False,
+        },
+        headers=_auth_header(emp_token),
+    )
+    assert inc_resp.status_code == 201
+    inc_id = inc_resp.json()["id"]
+
+    assigns = client.get("/api/operations/my-assignments", headers=_auth_header(ops_token)).json()
+    target = next(a for a in assigns if a["incident_id"] == inc_id)
+
+    start_resp = client.post(f"/api/operations/assignments/{target['assignment_id']}/start", headers=_auth_header(ops_token))
+    assert start_resp.status_code == 200
+    assert start_resp.json()["status"] == "IN_PROGRESS"
+
+    close_resp = client.post(
+        f"/api/operations/assignments/{target['assignment_id']}/complete",
+        json={"resolution_notes": "Replaced ballast and restored lighting.", "root_cause": "Faulty ballast"},
+        headers=_auth_header(ops_token),
+    )
+    assert close_resp.status_code == 200
+    assert close_resp.json()["status"] == "COMPLETED"
+
+    # Store Manager verifies & closes
+    ver = client.post(
+        f"/api/incidents/{inc_id}/verify",
+        json={"approved": True, "verification_notes": "Verified by Store Manager"},
+        headers=_auth_header(mgr_token),
+    )
+    assert ver.status_code == 200
+    assert ver.json()["status"] == "CLOSED"
+
+
+def test_duplicate_detection_and_confirmed_deletion(client):
+    emp_token = _login(client, "employee1@smartstore.ai")
+    mgr_token = _login(client, "manager1@smartstore.ai")
+
+    payload = {
+        "title": "Water leak under restroom sink",
+        "description": "Water pipe leaking steadily under ground floor customer restroom sink.",
+        "store_id": 1,
+        "store_area": "Ground Floor Restroom",
+        "auto_dispatch": False,
+    }
+    r1 = client.post("/api/incidents", json=payload, headers=_auth_header(emp_token))
+    r2 = client.post("/api/incidents", json=payload, headers=_auth_header(emp_token))
+    assert r1.status_code == 201 and r2.status_code == 201
+    orig_id = r1.json()["id"]
+    dup_id = r2.json()["id"]
+
+    dups = client.get("/api/incidents/duplicates/detect", headers=_auth_header(mgr_token))
+    assert dups.status_code == 200
+    assert any(d["duplicate_id"] == dup_id and d["original_id"] == orig_id for d in dups.json())
+
+    del_resp = client.delete(
+        f"/api/incidents/{dup_id}/duplicate?original_incident_id={orig_id}",
+        headers=_auth_header(mgr_token),
+    )
+    assert del_resp.status_code == 200
+    assert del_resp.json()["deleted"] is True
+
+    # Original preserved, duplicate deleted
+    assert client.get(f"/api/incidents/{orig_id}", headers=_auth_header(mgr_token)).status_code == 200
+    assert client.get(f"/api/incidents/{dup_id}", headers=_auth_header(mgr_token)).status_code == 404

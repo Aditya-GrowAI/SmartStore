@@ -15,7 +15,8 @@ import { ServiceCategoryMappingPage } from "./pages/ServiceCategoryMappingPage";
 import { NotificationTrackingPage } from "./pages/NotificationTrackingPage";
 import { ServiceAuthorityPerformancePage } from "./pages/ServiceAuthorityPerformancePage";
 import { ExternalPortalPage } from "./pages/ExternalPortalPage";
-import { RegionalDashboardPage } from "./pages/RegionalDashboardPage";
+import { DuplicateIncidentsPage } from "./pages/DuplicateIncidentsPage";
+import { StoreOperationsTeamPage } from "./pages/StoreOperationsTeamPage";
 import { PredictiveMaintenancePage } from "./pages/PredictiveMaintenancePage";
 import { IncidentAnalyticsPage } from "./pages/IncidentAnalyticsPage";
 import { AICopilotPage } from "./pages/AICopilotPage";
@@ -48,7 +49,6 @@ function DefaultRedirect() {
   if (!user) return <Navigate to="/login" replace />;
   if (user.role === "STORE_MANAGER") return <Navigate to="/manager" replace />;
   if (user.role === "OPERATIONS_TEAM") return <Navigate to="/operations" replace />;
-  if (user.role === "REGIONAL_MANAGER") return <Navigate to="/regional" replace />;
   if (user.role === "SYSTEM_ADMIN") return <Navigate to="/admin/settings" replace />;
   return <Navigate to="/employee" replace />;
 }
@@ -73,7 +73,8 @@ export function App() {
             <Route path="/category-mapping" element={<ProtectedRoute><ServiceCategoryMappingPage /></ProtectedRoute>} />
             <Route path="/notifications" element={<ProtectedRoute><NotificationTrackingPage /></ProtectedRoute>} />
             <Route path="/authority-performance" element={<ProtectedRoute><ServiceAuthorityPerformancePage /></ProtectedRoute>} />
-            <Route path="/regional" element={<ProtectedRoute><RegionalDashboardPage /></ProtectedRoute>} />
+            <Route path="/duplicates" element={<ProtectedRoute><DuplicateIncidentsPage /></ProtectedRoute>} />
+            <Route path="/store-operations" element={<ProtectedRoute><StoreOperationsTeamPage /></ProtectedRoute>} />
             <Route path="/predictive" element={<ProtectedRoute><PredictiveMaintenancePage /></ProtectedRoute>} />
             <Route path="/analytics" element={<ProtectedRoute><IncidentAnalyticsPage /></ProtectedRoute>} />
             <Route path="/copilot" element={<ProtectedRoute><AICopilotPage /></ProtectedRoute>} />

@@ -7,8 +7,7 @@ import type { RoleName } from "../types";
 const DEMO_ACCOUNTS: { label: string; email: string; role: string }[] = [
   { label: "Store Employee", email: "employee1@smartstore.ai", role: "Hyderabad Central" },
   { label: "Store Manager", email: "manager1@smartstore.ai", role: "Hyderabad Central" },
-  { label: "Operations Team", email: "ops1@smartstore.ai", role: "Facilities Ops" },
-  { label: "Regional Manager", email: "regional@smartstore.ai", role: "South Region" },
+  { label: "Operations Member", email: "ops1@smartstore.ai", role: "Hyderabad Facilities" },
   { label: "System Admin", email: "admin@smartstore.ai", role: "Global Admin" },
 ];
 
@@ -20,8 +19,6 @@ function homeRouteForRole(role: RoleName): string {
       return "/manager";
     case "OPERATIONS_TEAM":
       return "/operations";
-    case "REGIONAL_MANAGER":
-      return "/regional";
     case "SYSTEM_ADMIN":
       return "/admin/settings";
     default:

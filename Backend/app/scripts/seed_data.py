@@ -31,12 +31,11 @@ def seed_all(db: Session) -> dict:
     now = datetime.now(timezone.utc)
     demo_pwd = hash_password("SmartStore@2026")
 
-    # 1. Roles
+    # 1. Roles (Regional Manager removed per specification)
     roles_data = [
         ("STORE_EMPLOYEE", "Frontline store associate reporting incidents"),
         ("STORE_MANAGER", "Store manager overseeing store incidents & service authorities"),
-        ("OPERATIONS_TEAM", "Internal operations & facilities response team"),
-        ("REGIONAL_MANAGER", "Regional manager overseeing multiple stores"),
+        ("OPERATIONS_TEAM", "Store-specific internal operations team member"),
         ("EXTERNAL_AUTHORITY", "External service contractor / technician"),
         ("SYSTEM_ADMIN", "System administrator"),
     ]
@@ -62,26 +61,17 @@ def seed_all(db: Session) -> dict:
         db.flush()
         stores.append(s)
 
-    # 3. Users: 1 Admin, 1 Regional Manager, 5 Store Managers, 4 Ops Team, 20 Employees
+    # 3. Users: 1 Admin, 5 Store Managers, 5 Store-Specific Ops Teams & Members, 20 Employees
     admin_user = User(
         employee_code="ADM-001",
         full_name="Aarav Mehta",
         email="admin@smartstore.ai",
         phone="+91-90000-00001",
+        designation="Platform System Administrator",
         hashed_password=demo_pwd,
         role_id=roles["SYSTEM_ADMIN"].id,
-        region="All",
     )
-    regional_user = User(
-        employee_code="REG-001",
-        full_name="Priya Nair",
-        email="regional@smartstore.ai",
-        phone="+91-90000-00002",
-        hashed_password=demo_pwd,
-        role_id=roles["REGIONAL_MANAGER"].id,
-        region="South",
-    )
-    db.add_all([admin_user, regional_user])
+    db.add(admin_user)
     db.flush()
 
     managers = []
@@ -92,45 +82,42 @@ def seed_all(db: Session) -> dict:
             full_name=mgr_names[idx],
             email=f"manager{idx+1}@smartstore.ai",
             phone=f"+91-90000-0010{idx+1}",
+            designation="Store Manager",
             hashed_password=demo_pwd,
             role_id=roles["STORE_MANAGER"].id,
             store_id=st.id,
-            region=st.region,
         )
         db.add(m)
         db.flush()
         st.manager_id = m.id
         managers.append(m)
 
-    # 4. Teams (4)
-    teams_data = [
-        ("Store Facilities Response", "FACILITIES", stores[0].id),
-        ("Retail IT & POS Support", "IT_OPERATIONS", stores[1].id),
-        ("Cold Chain & Refrigeration Ops", "FACILITIES", stores[2].id),
-        ("Loss Prevention & Security Ops", "LOSS_PREVENTION", stores[3].id),
-    ]
+    # 4. Store-Specific Operational Teams (1-2 per store) & Operational Members
     teams = []
-    for tname, spec, sid in teams_data:
-        t = Team(name=tname, specialization=spec, store_id=sid)
-        db.add(t)
+    ops_members = []
+    ops_names = ["Siddharth Verma", "Deepika Joshi", "Arjun Menon", "Kavya Reddy", "Rohit Kulkarni"]
+    for idx, st in enumerate(stores):
+        t_fac = Team(name=f"{st.city} Facilities Ops", specialization="FACILITIES", store_id=st.id)
+        t_it = Team(name=f"{st.city} IT & POS Ops", specialization="IT_OPERATIONS", store_id=st.id)
+        db.add_all([t_fac, t_it])
         db.flush()
-        teams.append(t)
+        teams.extend([t_fac, t_it])
 
-    # 4 Ops Team users
-    ops_names = ["Siddharth Verma", "Deepika Joshi", "Arjun Menon", "Kavya Reddy"]
-    for idx, oname in enumerate(ops_names):
-        db.add(
-            User(
-                employee_code=f"OPS-{idx+1:03d}",
-                full_name=oname,
-                email=f"ops{idx+1}@smartstore.ai",
-                phone=f"+91-90000-0020{idx+1}",
-                hashed_password=demo_pwd,
-                role_id=roles["OPERATIONS_TEAM"].id,
-                store_id=stores[idx % len(stores)].id,
-                team_id=teams[idx].id,
-            )
+        om = User(
+            employee_code=f"OPS-{idx+1:03d}",
+            full_name=ops_names[idx],
+            email=f"ops{idx+1}@smartstore.ai",
+            phone=f"+91-90000-0020{idx+1}",
+            designation="Store Operations Specialist",
+            specialization="FACILITIES",
+            hashed_password=demo_pwd,
+            role_id=roles["OPERATIONS_TEAM"].id,
+            store_id=st.id,
+            team_id=t_fac.id,
         )
+        db.add(om)
+        db.flush()
+        ops_members.append(om)
 
     # 20 Store Employees (4 per store)
     emp_users = []
@@ -143,10 +130,10 @@ def seed_all(db: Session) -> dict:
             full_name=f"{first_names[i]} Sharma",
             email=f"employee{i+1}@smartstore.ai",
             phone=f"+91-90000-003{i+1:02d}",
+            designation="Store Associate",
             hashed_password=demo_pwd,
             role_id=roles["STORE_EMPLOYEE"].id,
             store_id=st.id,
-            region=st.region,
         )
         db.add(u)
         db.flush()
@@ -370,6 +357,18 @@ def seed_all(db: Session) -> dict:
             assigned_at=rep_at + timedelta(minutes=1),
             acknowledged_at=ack_at,
             completed_at=res_at,
+        ))
+
+        # Link store-specific operational team & member assignment
+        store_idx = i % len(stores)
+        store_team = teams[store_idx * 2]
+        store_ops_member = ops_members[store_idx]
+        db.add(IncidentAssignment(
+            incident_id=inc.id,
+            team_id=store_team.id,
+            assigned_user_id=store_ops_member.id,
+            status="COMPLETED" if inc_status in ("RESOLVED", "CLOSED") else ("IN_PROGRESS" if inc_status == "IN_PROGRESS" else "ASSIGNED"),
+            notes="Store-specific operational team assignment.",
         ))
 
         if inc_status in ("RESOLVED", "CLOSED") and res_at:

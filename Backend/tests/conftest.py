@@ -1,3 +1,13 @@
+ import os
+import tempfile
+
+# Ensure unit/integration tests use isolated SQLite rather than external Supabase network
+_tmp_db = os.path.join(tempfile.gettempdir(), "smartstore_test_lifespan.db")
+os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db}"
+os.environ["SUPABASE_URL"] = ""
+os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
+os.environ["SUPABASE_JWT_SECRET"] = ""
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
