@@ -210,6 +210,7 @@ def seed_all(db: Session) -> dict:
             designation=desig,
             phone=phone,
             email=email,
+            hashed_password=demo_pwd,
             specialization=spec,
             service_category=scat,
             coverage_area=cov,

@@ -315,26 +315,53 @@ def create_incident(
         .filter(Team.store_id == payload.store_id, Team.is_active.is_(True))
         .all()
     )
-    matching_team = next(
-        (t for t in store_teams if t.specialization == ai_res.internal_department),
-        store_teams[0] if store_teams else None,
+    ops_role = db.query(Role).filter(Role.name == RoleName.OPERATIONS_TEAM.value).first()
+    store_ops_members = (
+        db.query(User)
+        .filter(
+            User.role_id == ops_role.id,
+            User.store_id == payload.store_id,
+            User.is_active.is_(True),
+        )
+        .all()
+        if ops_role else []
     )
+
+    desired_specs = [
+        category,
+        subcategory,
+        ai_res.required_specialization.upper(),
+        ai_res.internal_department.upper(),
+    ]
+
+    def _team_score(team: Team) -> tuple:
+        t_spec = (team.specialization or "").upper()
+        # Lower rank = better match
+        spec_rank = next((idx for idx, s in enumerate(desired_specs) if s and t_spec == s), 99)
+        has_members = any(m.team_id == team.id for m in store_ops_members)
+        # Prefer teams with matching specialization AND active members
+        return (0 if has_members else 1, spec_rank, team.id)
+
+    matching_team = min(store_teams, key=_team_score) if store_teams else None
+
     if matching_team:
-        ops_role = db.query(Role).filter(Role.name == RoleName.OPERATIONS_TEAM.value).first()
+        candidates = [m for m in store_ops_members if m.team_id == matching_team.id] or store_ops_members
         assigned_member_id = None
-        if ops_role:
-            team_members = (
-                db.query(User)
-                .filter(
-                    User.role_id == ops_role.id,
-                    User.store_id == payload.store_id,
-                    User.team_id == matching_team.id,
-                    User.is_active.is_(True),
+        if candidates:
+            def _member_score(member: User) -> tuple:
+                m_spec = (member.specialization or "").upper()
+                spec_rank = next((idx for idx, s in enumerate(desired_specs) if s and m_spec == s), 99)
+                active_load = (
+                    db.query(IncidentAssignment)
+                    .filter(
+                        IncidentAssignment.assigned_user_id == member.id,
+                        IncidentAssignment.status.in_(["ASSIGNED", "ACCEPTED", "IN_PROGRESS"]),
+                    )
+                    .count()
                 )
-                .all()
-            )
-            if team_members:
-                assigned_member_id = team_members[0].id
+                return (spec_rank, active_load, member.id)
+
+            assigned_member_id = min(candidates, key=_member_score).id
 
         db.add(
             IncidentAssignment(
@@ -343,7 +370,7 @@ def create_incident(
                 assigned_user_id=assigned_member_id,
                 assigned_by_id=current_user.id,
                 status="ASSIGNED",
-                notes="Auto-allocated store-specific operational team.",
+                notes=f"Auto-allocated to store team '{matching_team.name}' ({matching_team.specialization}).",
             )
         )
 

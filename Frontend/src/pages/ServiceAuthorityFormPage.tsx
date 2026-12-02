@@ -19,6 +19,7 @@ export function ServiceAuthorityFormPage() {
     designation: "",
     phone: "",
     email: "",
+    password: "",
     specialization: "ELECTRICIAN",
     service_category: "ELECTRICAL",
     coverage_area: "All Metro Stores",
@@ -39,6 +40,7 @@ export function ServiceAuthorityFormPage() {
           designation: a.designation,
           phone: a.phone,
           email: a.email,
+          password: "",
           specialization: a.specialization,
           service_category: a.service_category,
           coverage_area: a.coverage_area,
@@ -100,6 +102,10 @@ export function ServiceAuthorityFormPage() {
           <div>
             <label className="block font-semibold text-slate-700 mb-1">Email *</label>
             <input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded" />
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Portal Password {isEdit ? "(leave blank to keep)" : "*"}</label>
+            <input type="password" required={!isEdit} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Assign portal password" className="w-full px-3 py-2 border border-slate-300 rounded" />
           </div>
           <div>
             <label className="block font-semibold text-slate-700 mb-1">Specialization *</label>

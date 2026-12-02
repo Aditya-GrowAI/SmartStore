@@ -151,7 +151,15 @@ export function StoreOperationsTeamPage() {
               className="w-full px-3 py-2 border border-slate-300 rounded bg-white"
             >
               <option value="FACILITIES">FACILITIES</option>
+              <option value="ELECTRICAL">ELECTRICAL</option>
+              <option value="HVAC">HVAC</option>
+              <option value="REFRIGERATION">REFRIGERATION</option>
+              <option value="PLUMBING">PLUMBING</option>
+              <option value="FURNITURE">FURNITURE</option>
               <option value="IT_OPERATIONS">IT_OPERATIONS</option>
+              <option value="POS_BILLING">POS_BILLING</option>
+              <option value="NETWORK">NETWORK</option>
+              <option value="SECURITY">SECURITY</option>
               <option value="LOSS_PREVENTION">LOSS_PREVENTION</option>
               <option value="STORE_OPERATIONS">STORE_OPERATIONS</option>
             </select>

@@ -243,6 +243,24 @@ def test_store_ops_team_member_creation_and_isolation(client):
     for row in my_assigns.json():
         assert row["store_id"] == 1
 
+    # Reporting an ELECTRICAL incident in Store 1 routes to Karan's ELECTRICAL team
+    emp1_token = _login(client, "employee1@smartstore.ai")
+    elec_inc = client.post(
+        "/api/incidents",
+        json={
+            "title": "Main switchboard tripping",
+            "description": "Electrical panel breaker is tripping near checkout.",
+            "store_id": 1,
+            "store_area": "Checkout",
+            "auto_dispatch": False,
+        },
+        headers=_auth_header(emp1_token),
+    )
+    assert elec_inc.status_code == 201
+    elec_id = elec_inc.json()["id"]
+    karan_assigns = client.get("/api/operations/my-assignments", headers=_auth_header(ops_token)).json()
+    assert any(a["incident_id"] == elec_id and a["team_id"] == team_id for a in karan_assigns)
+
     # Store 2 manager cannot see Store 1's operational members
     mgr2_members = client.get("/api/operations/members", headers=_auth_header(mgr2_token))
     assert mgr2_members.status_code == 200

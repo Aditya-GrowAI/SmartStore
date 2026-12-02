@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, role_guard
 from app.core.database import get_db
 from app.core.permissions import MANAGEMENT_ROLES, OPS_AND_MANAGEMENT_ROLES
+from app.core.security import hash_password
 from app.models.authority import (
     ServiceAuthority,
     ServiceAuthorityCategory,
@@ -98,6 +99,7 @@ def create_authority(
         phone=payload.phone,
         alt_phone=payload.alt_phone,
         email=payload.email,
+        hashed_password=hash_password(payload.password) if payload.password else None,
         specialization=payload.specialization,
         service_category=payload.service_category,
         coverage_area=payload.coverage_area,
@@ -161,9 +163,12 @@ def update_authority(
     data = payload.model_dump(exclude_unset=True)
     store_ids = data.pop("store_ids", None)
     category_ids = data.pop("category_ids", None)
+    raw_password = data.pop("password", None)
 
     for k, v in data.items():
         setattr(auth, k, v)
+    if raw_password:
+        auth.hashed_password = hash_password(raw_password)
 
     if store_ids is not None:
         db.query(ServiceAuthorityStore).filter(ServiceAuthorityStore.authority_id == auth.id).delete()

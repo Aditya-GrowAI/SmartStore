@@ -35,6 +35,7 @@ class ServiceAuthority(Base):
     phone = Column(String(32), nullable=False)
     alt_phone = Column(String(32), nullable=True)
     email = Column(String(150), nullable=False)
+    hashed_password = Column(String(255), nullable=True)
     specialization = Column(String(80), nullable=False, index=True)
     service_category = Column(String(64), nullable=False, index=True)
     coverage_area = Column(String(150), nullable=False)

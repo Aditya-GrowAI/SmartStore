@@ -6,8 +6,9 @@ import { SeverityBadge, StatusBadge } from "../components/shared/Badges";
 
 export function ExternalPortalPage() {
   const [searchParams] = useSearchParams();
+  const [email, setEmail] = useState("nitin.it@demo-vendor.local");
+  const [password, setPassword] = useState("SmartStore@2026");
   const [token, setToken] = useState(searchParams.get("token") || "");
-  const [otp, setOtp] = useState("");
   const [verifiedInfo, setVerifiedInfo] = useState<any>(null);
   const [assignments, setAssignments] = useState<any[]>([]);
   const [eta, setEta] = useState(25);
@@ -17,12 +18,29 @@ export function ExternalPortalPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  async function verifyAndLoad(tok: string, otpVal?: string) {
+  async function loginWithPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    try {
+      const res = await apiFetch<any>("/api/external/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      setToken(res.access_token);
+      setVerifiedInfo(res);
+      const list = await apiFetch<any[]>("/api/external/assignments", {}, res.access_token);
+      setAssignments(list);
+    } catch (err: any) {
+      setError(err.message || "Invalid email or password");
+    }
+  }
+
+  async function verifyAndLoad(tok: string) {
     setError("");
     try {
       const v = await apiFetch<any>("/api/external/verify", {
         method: "POST",
-        body: JSON.stringify({ token: tok, otp: otpVal || undefined }),
+        body: JSON.stringify({ token: tok }),
       });
       setVerifiedInfo(v);
       const list = await apiFetch<any[]>("/api/external/assignments", {}, tok);
@@ -80,30 +98,38 @@ export function ExternalPortalPage() {
         {message && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">{message}</div>}
 
         {!verifiedInfo ? (
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
-            <h2 className="text-sm font-bold text-slate-900">Verify Secure Service Link</h2>
-            <p className="text-xs text-slate-500">Paste your secure dispatch token from SMS/WhatsApp/Email (and optional OTP).</p>
-            <input
-              type="text"
-              placeholder="Paste secure token..."
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
-            />
-            <input
-              type="text"
-              placeholder="Optional 6-digit OTP"
-              value={otp}
-              onChange={(e) => setOtp(e.target.value)}
-              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
-            />
+          <form onSubmit={loginWithPassword} className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+            <h2 className="text-sm font-bold text-slate-900">Service Authority Sign In</h2>
+            <p className="text-xs text-slate-500">Sign in with your registered service authority email and password.</p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+              <input
+                type="email"
+                required
+                placeholder="e.g. nitin.it@demo-vendor.local"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+              <input
+                type="password"
+                required
+                placeholder="Enter password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
+            </div>
             <button
-              onClick={() => verifyAndLoad(token, otp)}
+              type="submit"
               className="w-full py-2.5 bg-blue-800 hover:bg-blue-900 text-white text-xs font-semibold rounded-md cursor-pointer"
             >
-              Access Service Request
+              Sign In to Service Portal
             </button>
-          </div>
+          </form>
         ) : (
           <div className="space-y-4">
             <div className="bg-white rounded-lg border border-slate-200 p-4 flex items-center justify-between text-xs">

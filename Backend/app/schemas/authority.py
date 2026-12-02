@@ -25,7 +25,8 @@ class ServiceAuthorityCreate(BaseModel):
     designation: str
     phone: str
     alt_phone: Optional[str] = None
-    email: EmailStr
+    email: str
+    password: Optional[str] = None
     specialization: str
     service_category: str
     coverage_area: str
@@ -42,7 +43,8 @@ class ServiceAuthorityUpdate(BaseModel):
     designation: Optional[str] = None
     phone: Optional[str] = None
     alt_phone: Optional[str] = None
-    email: Optional[EmailStr] = None
+    email: Optional[str] = None
+    password: Optional[str] = None
     specialization: Optional[str] = None
     service_category: Optional[str] = None
     coverage_area: Optional[str] = None

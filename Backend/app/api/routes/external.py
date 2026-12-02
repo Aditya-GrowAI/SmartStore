@@ -2,11 +2,12 @@ from datetime import datetime, timezone
 from typing import List
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_external_token_payload
 from app.core.database import get_db
-from app.core.security import decode_token
+from app.core.security import create_external_token, decode_token, verify_password
 from app.core.storage import save_upload_file
 from app.models.authority import IncidentServiceAssignment, ServiceAuthority, ServiceAuthorityResponse
 from app.models.incident import Incident, IncidentHistory, IncidentMedia, IncidentResolution, SLAPolicy
@@ -54,6 +55,30 @@ def _to_external_out(sa: IncidentServiceAssignment, db: Session) -> ExternalAssi
         assigned_at=sa.assigned_at,
         media_urls=media_urls,
     )
+
+
+class ExternalLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+@router.post("/login")
+def external_login(payload: ExternalLoginRequest, db: Session = Depends(get_db)):
+    auth = db.query(ServiceAuthority).filter(ServiceAuthority.email == payload.email).first()
+    if not auth or not auth.hashed_password or not verify_password(payload.password, auth.hashed_password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
+    if not auth.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Service authority account is inactive.")
+
+    token = create_external_token(authority_id=auth.id, assignment_id=0, incident_id=0)
+    return {
+        "access_token": token,
+        "authority_id": auth.id,
+        "authority_code": auth.authority_code,
+        "authority_name": auth.full_name,
+        "specialization": auth.specialization,
+        "email": auth.email,
+    }
 
 
 @router.post("/verify")
